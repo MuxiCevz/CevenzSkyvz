@@ -1,0 +1,268 @@
+<!DOCTYPE html> <!-- Объявление типа документа – никак не влияет на логику, только информирует браузер -->
+<html lang="ru"> <!-- Язык интерфейса – чисто семантика, скрипт не использует -->
+<head>
+  <meta charset="UTF-8"> <!-- Кодировка – нужна браузеру, скрипт не трогает -->
+  <title>Скывз · Skɨvz</title> <!-- Заголовок вкладки – для пользователя, не влияет на код -->
+  <meta name="viewport" content="width=device-width,initial-scale=1"> <!-- Масштаб на мобильных – визуальная настройка, JS не использует -->
+  <style>
+    /* ---------- Визуальные переменные (удобство чтения стилей) ---------- */
+    :root{
+      --bg:#0d0d0d;      /* фон страницы */
+      --bg2:#1c1c1c;     /* фон панелей и сообщений Скывз */
+      --bg3:#252525;     /* фон сообщений пользователя */
+      --accent:#ffffff;  /* цвет активной вкладки и кнопки «↑» */
+      --text:#ffffff;    /* цвет текста */
+      --sub:#a1a1a1;     /* второстепенный текст (неиспользуется, но заложен) */
+      --mono:"SF Mono","Cascadia Code",Monaco,Consolas,"Liberation Mono",Menlo,monospace; /* шрифт поля ввода */
+    }
+
+    /* ---------- Глобальные сбросы и базовые стили – только отрисовка ---------- */
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+
+    /* ---------- Панель переключения режимов ---------- */
+    #topBar{background:var(--bg2);display:flex;gap:4px;padding:8px;border-radius:28px;margin:8px 12px 0}
+    .tab{flex:1;text-align:center;padding:10px 0;font-size:14px;font-weight:600;border-radius:20px;cursor:pointer;color:var(--sub);transition:.2s}
+    .tab.active{background:var(--accent);color:var(--bg)}
+
+    /* ---------- Область чата ---------- */
+    #chat{flex:1;display:flex;flex-direction:column;overflow:hidden}
+    #messages{flex:1;overflow-y:auto;padding:16px 12px;display:flex;flex-direction:column;gap:16px}
+
+    /* ---------- Стили сообщений ---------- */
+    .bubble{max-width:82%;padding:14px 18px;border-radius:28px;font-size:15px;line-height:1.45;white-space:pre-wrap}
+    .user{align-self:flex-end;background:var(--bg3);color:var(--text)}
+    .skɨvz{align-self:flex-start;background:var(--bg2);color:var(--text)}
+
+    /* ---------- Фиксированная панель ввода ---------- */
+    #inputBar{background:var(--bg);padding:12px 12px 20px}
+    #inputBox{position:relative}
+    #input{background:var(--bg2);border:none;border-radius:28px;padding:16px 52px 16px 20px;width:100%;color:var(--text);font-size:15px;outline:none;resize:none;font-family:var(--mono);max-height:120px}
+    #send{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--bg);border:none;font-size:20px;cursor:pointer;transition:.2s}
+    #send:disabled{opacity:.3;pointer-events:none}
+    ::-webkit-scrollbar{display:none} /* скрыть скроллбар – чисто косметика */
+  </style>
+</head>
+
+<body>
+  <!-- ---------- Переключатель режимов (DOM-узлы, на которые вешаются события) ---------- -->
+  <div id="topBar">
+    <div class="tab active" data-mode="S1">S1 Speech</div>
+    <div class="tab" data-mode="L1">L1 Learn</div>
+    <div class="tab" data-mode="T1">T1 Translate</div>
+  </div>
+
+  <!-- ---------- Контейнер чата ---------- -->
+  <div id="chat">
+    <div id="messages"></div>
+  </div>
+
+  <!-- ---------- Поле ввода и кнопка «Ответить» ---------- -->
+  <div id="inputBar">
+    <div id="inputBox">
+      <textarea id="input" rows="1" placeholder="Ввод…"></textarea>
+      <button id="send" disabled>↑</button>
+    </div>
+  </div>
+
+  <script>
+    /* ---------- Константа API-ключа – нужна для подключения к Google ---------- */
+    const API_KEY = 'AIzaSyB9CIAIK8OE65VwAGo5qB4AvWjULDlAgZ4';
+    const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${API_KEY}`;
+
+    /* ---------- Ссылки на DOM-элементы ---------- */
+    const input   = document.getElementById('input');
+    const sendBtn = document.getElementById('send');
+    const msgs    = document.getElementById('messages');
+    const tabs    = document.querySelectorAll('.tab');
+
+    /* ---------- Словарь (только текст для промпта, не используется в коде напрямую) ---------- */
+    const CORE_DICT = `
+Словарь:
+Чолöм = привет / здравствуйте
+Мыйнӧ = да
+Абу = нет
+Пожалуйста = пожалуйста
+Аттьö = спасибо
+Ме = я
+Тэ = ты
+Сія = он / она / оно
+Мийӧ = мы
+Тійӧ = вы
+Ния = они
+Менам = мой
+Тэнат = твой
+Асланым = наш
+Тіян = ваш
+Тайö = этот
+Сія = тот
+Ачымӧс = себя
+Кин = кто
+Мый = что
+Кытшӧм = какой
+Кӧда = который
+Кинлӧн = чей
+Кöні = где
+Кытчӧ = куда
+Кысянь = откуда
+Кор = когда
+Мыйлӧ = почему / зачем
+Эм = есть
+Вӧлі = был
+Сёйны = есть
+Керны = делать
+Мунны = идти
+Адззыны = видеть
+Тӧдны = знать
+Охотитны = хотеть
+Баитны = говорить
+Имейтны = иметь
+Овны = жить
+Уджавны = работать
+Быть = Лоны
+Мочь = Вын
+Смотреть = Видзӧтны
+Читать = Лыддьöтны
+Писать = Гижны
+Слушать = Кывзыны
+Пить = Юны
+Спать = Узьны
+Учиться = Велӧтчыны
+Любить = Радейтны
+Понимать = Вежӧртны
+Думать = Мöвпавны
+Приходить = Локны
+Уходить = Мунны
+Брать = Босьтны
+Давать = Сетны
+Ждать = Видзчисьны
+Помогать = Отсавны
+Спрашивать = Юасьны
+Отвечать = Отвечайтны
+Начинать = Пондыны
+Заканчивать = Помавны
+Открывать = Осьтны
+Закрывать = Пӧднавны
+Покупать = Ньӧбны
+Продавать = Вузавны
+Искать = Корсьны
+Находить = Аддзыны
+Терять = Терявны
+Показывать = Висьтавны
+Объяснять = Висьтавны
+Играть = Ворсӧ
+Гулять = Гуляйтны
+Ездить = Ветлыны
+Бежать = Пышшыны
+Лететь = Лэбзьыны
+Плавать = Уявны
+Смеяться = Серавны
+Плакать = Горзыны
+Звонить = Зовӧт
+Встречать = Пантасьны
+Посылать = Ыстыны
+Принимать = Примитны
+Отдавать = Сетны
+Строить = Стрӧитны
+Разрушать = Разьны
+Мечтать = Вӧтасьны
+Надевать = Пасьтавны
+Снимать = Снимитны
+Просыпаться = Саймыны
+
+Если слова нет в этом списке, используй своё внутреннее знание коми-пермяцкого и русского языков.
+`;
+
+    /* ---------- Базовый блок промпта для всех моделей ---------- */
+    const BASE = `Ты — Скывз, Говоришь на Русском и Коми-Пермяцком. Ты говоришь очень чётко и переводишь нормально.\n\n`;
+
+    /* ---------- Индивидуальные дополнения к промптам ---------- */
+    const SYSTEMS = {
+      S1: BASE + `Koi S1, Speech
+Ты — разговорная модель. Отвечай кратко, ровно и по делу. После каждого своего ответа выводи перевод на второй языке:
+[ru] …
+[kp] …`,
+
+      L1: BASE + `Koi L1, Learn
+Ты — инструктор. Перед каждым уроком определи уровень собеседника. Подавай материал последовательно, без лишней воды. После каждого фрагмента выводи перевод на второй языке:
+[ru] …
+[kp] …`,
+
+      T1: BASE + `Koi T1, Translate
+Ты — механизм перевода. Работай только с текстом. Если слово отсутствует в языке назначения, используй ближайший аналог из словаря или своего знания и выдавай без комментариев.\n${CORE_DICT}`
+    };
+
+    /* ---------- Текущий режим и история диалога ---------- */
+    let currentMode = 'S1';
+    let conversation = [];
+
+    /* ---------- Переключение режимов (обработчик клика) ---------- */
+    function switchMode(mode){
+      currentMode = mode;
+      tabs.forEach(t=>t.classList.toggle('active', t.dataset.mode === mode));
+      conversation = [{role:'user', parts:[{text:SYSTEMS[mode]}]}];
+      msgs.innerHTML = '';
+    }
+    tabs.forEach(t => t.addEventListener('click', () => switchMode(t.dataset.mode)));
+    switchMode('S1'); // стартовый режим
+
+    /* ---------- Утилита добавления сообщения ---------- */
+    function addBubble(cls, text = ''){
+      const div = document.createElement('div');
+      div.className = `bubble ${cls}`;
+      div.textContent = text;
+      msgs.appendChild(div);
+      msgs.scrollTop = msgs.scrollHeight;
+      return div;
+    }
+
+    /* ---------- Утилита автовысоты textarea ---------- */
+    function adjustHeight(){
+      input.style.height = 'auto';
+      input.style.height = input.scrollHeight + 'px';
+      sendBtn.disabled = !input.value.trim();
+    }
+
+    /* ---------- Логика отправки ---------- */
+    async function sendMsg(){
+      const text = input.value.trim();
+      if(!text) return;
+      conversation.push({role:'user', parts:[{text}]});
+      addBubble('user', text);
+      input.value = '';
+      adjustHeight();
+      sendBtn.disabled = true;
+
+      const botDiv = addBubble('skɨvz');
+      try{
+        const res = await fetch(API_URL, {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({contents:conversation})
+        });
+        const data = await res.json();
+        const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        conversation.push({role:'model', parts:[{text:reply}]});
+
+        let pos = 0;
+        const intv = setInterval(() => {
+          botDiv.textContent = reply.slice(0, ++pos);
+          msgs.scrollTop = msgs.scrollHeight;
+          if(pos >= reply.length){ clearInterval(intv); sendBtn.disabled = false; }
+        }, 9);
+      }catch(e){
+        botDiv.textContent = 'Ошибка: ' + e.message;
+        sendBtn.disabled = false;
+      }
+    }
+
+    /* ---------- Обработчики событий ---------- */
+    input.addEventListener('input', adjustHeight);
+    input.addEventListener('keydown', e => {
+      if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMsg(); }
+    });
+    sendBtn.addEventListener('click', sendMsg);
+    adjustHeight(); // первичная подгонка высоты
+  </script>
+</body>
+</html>
